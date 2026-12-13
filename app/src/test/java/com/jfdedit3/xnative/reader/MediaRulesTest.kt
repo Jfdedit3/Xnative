@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MediaRulesTest {
+    @Test fun wideScreenPreviewsPreservePortraitAndLandscapeProportions() {
+        assertEquals(230f to 460f, previewSize(1200f, 0.5f, true))
+        assertEquals(680f to 340f, previewSize(1200f, 2f, true))
+        assertEquals(320f to 160f, previewSize(320f, 2f, true))
+        assertEquals(300f to 300f, previewSize(300f, 0.5f, false))
+        val (width, height) = previewSize(320f, Float.NaN, true)
+        assertTrue(width in 1f..320f && height in 1f..460f)
+    }
     @Test fun namesRemainStableAcrossOrderAndQualityChanges() {
         val first = Media("https://pbs.twimg.com/media/abc?format=jpg&name=large")
         assertEquals(stableName("123", first), stableName("123", first.copy(url = "https://pbs.twimg.com/media/abc?name=orig&format=jpg")))

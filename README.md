@@ -2,7 +2,7 @@
 
 Application Android native de lecture et de téléchargement des médias X/Twitter via **FxTwitter / FxEmbed**, avec **vxTwitter** en secours pour les publications, en français, développée en Kotlin avec Jetpack Compose et Material 3.
 
-**Version 1.4.1 · Android 7.0 minimum (API 24) · cible Android 15 (API 35)**
+**Version 1.4.2 · Android 7.0 minimum (API 24) · cible Android 15 (API 35)**
 
 Nouvel identifiant : **`com.jfdedit3.xnative.android`**. Aucun compte X ni clé API n’est nécessaire. Ce dépôt concerne uniquement Android ; la version Windows du document de référence ne fait pas partie de cette livraison.
 
@@ -27,6 +27,8 @@ Pour une publication ouverte par lien, Xnative essaie d'abord FxTwitter puis vxT
 Les profils, la recherche, la pagination et les flux restent assurés par FxTwitter/RSS : vxTwitter ne documente pas ces fonctions. Aucun compte ou jeton X n'est transmis.
 
 ## Lecture et téléchargements
+
+Les aperçus des publications s’adaptent à la taille de l’écran et conservent les proportions des images et des vignettes vidéo, sans recadrage. Sur un grand écran, leur largeur et leur hauteur sont limitées ; un toucher ouvre toujours la visionneuse plein écran.
 
 - Visionneuse plein écran : balayage, boutons précédent/suivant, zoom par pincement et double toucher.
 - Lecteur vidéo Media3 intégré, avec contrôles, lecture en boucle et pause lorsque l’application passe en arrière-plan.

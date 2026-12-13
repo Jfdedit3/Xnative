@@ -76,8 +76,8 @@ class MainActivity : ComponentActivity() {
         Notifications.channels(this)
         lifecycleScope.launch(Dispatchers.IO) {
             DownloadHistory.recover(this@MainActivity)
-            runCatching { if (Build.VERSION.SDK_INT >= 29 || ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) MediaFiles.export(this@MainActivity, "dernier_lancement.log", "Démarrage Xnative 1.4.0 · ${java.time.Instant.now()}", "text/plain") }
-            Diagnostics.log(this@MainActivity, "Démarrage Xnative 1.4.0 · Android ${Build.VERSION.SDK_INT}")
+            runCatching { if (Build.VERSION.SDK_INT >= 29 || ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) MediaFiles.export(this@MainActivity, "dernier_lancement.log", "Démarrage Xnative 1.4.2 · ${java.time.Instant.now()}", "text/plain") }
+            Diagnostics.log(this@MainActivity, "Démarrage Xnative 1.4.2 · Android ${Build.VERSION.SDK_INT}")
             if (SettingsStore.get(this@MainActivity).state.value.startupNotification) Notifications.post(this@MainActivity, 1, "Xnative est prêt", "Consultation, téléchargements et flux RSS", "app")
         }
         setContent {
@@ -244,7 +244,7 @@ private fun XnativeApp(model: FeedViewModel) {
                     }
                     if (searchState.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     searchState.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
-                    LazyColumn(Modifier.weight(1f)) {
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
                         if (!searchPosts && !searchState.directPost) items(searchState.accounts, key = { it.handle }) { user -> ListItem(headlineContent = { Text(user.name) }, supportingContent = { Text("@${user.handle}") }, leadingContent = { InitialAvatar(user.name, url = user.avatar) }, modifier = Modifier.clickable { showProfile(user.handle) }) }
                         else items(searchState.posts, key = { it.id }) { post -> PostCard(post, library.saved.any { it.id == post.id }, busy, { model.bookmark(post) }, { selected = post }, showProfile) }
                         if (searchState.next != null && searchPosts && !searchState.directPost) item { TextButton(onClick = { search.search(query, true, true) }, enabled = !searchState.loading) { Text("Charger la suite") } }
@@ -391,18 +391,11 @@ internal fun PostCard(post: Post, saved: Boolean, busy: Boolean, bookmark: () ->
                 if (post.quote.isNotBlank()) Surface(shape = RoundedCornerShape(12.dp), color = Panel, modifier = Modifier.padding(top = 10.dp)) {
                     Text(post.quote, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(12.dp))
                 }
-                if (post.media.isNotEmpty()) Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (post.media.isNotEmpty()) Column(Modifier.padding(top = 12.dp).widthIn(max = 680.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     post.media.indices.toList().chunked(2).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             row.forEach { index ->
-                                val media = post.media[index]
-                                Box(Modifier.weight(1f).height(if (post.media.size == 1) 190.dp else 140.dp)
-                                    .clip(RoundedCornerShape(10.dp)).background(Panel).clickable { MediaUi.open(post, index) }) {
-                                    val image = if (media.video) media.thumbnail else media.url
-                                    if (image.isNotBlank()) AsyncImage(image, "Média ${index + 1} sur ${post.media.size}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                    if (media.video) Icon(Icons.Outlined.PlayCircle, "Lire la vidéo ${index + 1}", tint = Color.White, modifier = Modifier.size(40.dp).align(Alignment.Center))
-                                    if (mediaPreferences.showDuration && media.duration != null) Text("${media.duration.toInt() / 60}:${(media.duration.toInt() % 60).toString().padStart(2, '0')}", color = Color.White, modifier = Modifier.align(Alignment.BottomStart).background(Ink).padding(6.dp))
-                                }
+                                PostMediaPreview(post, index, mediaPreferences.showDuration, Modifier.weight(1f))
                             }
                         }
                     }
@@ -419,6 +412,34 @@ internal fun PostCard(post: Post, saved: Boolean, busy: Boolean, bookmark: () ->
                     IconButton(onClick = { share(context, post.url) }, modifier = Modifier.size(42.dp)) { Icon(Icons.Outlined.Share, "Partager", tint = Muted, modifier = Modifier.size(18.dp)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PostMediaPreview(post: Post, index: Int, showDuration: Boolean, modifier: Modifier = Modifier) {
+    val media = post.media[index]
+    val image = if (media.video) media.thumbnail else media.url
+    val single = post.media.size == 1
+    var ratio by remember(image) { mutableFloatStateOf(if (single || media.video) 16f / 9f else 1f) }
+    BoxWithConstraints(modifier) {
+        val (width, height) = previewSize(maxWidth.value, ratio, single)
+        Box(Modifier.width(width.dp).height(height.dp)
+            .clip(RoundedCornerShape(10.dp)).background(Panel).clickable { MediaUi.open(post, index) }) {
+            if (image.isNotBlank()) AsyncImage(
+                model = image,
+                contentDescription = "Média ${index + 1} sur ${post.media.size}",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                onSuccess = { state ->
+                    val drawable = state.result.drawable
+                    if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
+                        ratio = drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight
+                    }
+                }
+            )
+            if (media.video) Icon(Icons.Outlined.PlayCircle, "Lire la vidéo ${index + 1}", tint = Color.White, modifier = Modifier.size(40.dp).align(Alignment.Center))
+            if (showDuration && media.duration != null) Text("${media.duration.toInt() / 60}:${(media.duration.toInt() % 60).toString().padStart(2, '0')}", color = Color.White, modifier = Modifier.align(Alignment.BottomStart).background(Ink).padding(6.dp))
         }
     }
 }
