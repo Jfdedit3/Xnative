@@ -24,7 +24,10 @@ class SearchViewModelTest {
         app = ApplicationProvider.getApplicationContext()
         SettingsStore.get(app).update { it.copy(retries = false) }
     }
-    private fun model(server: MockWebServer): SearchViewModel = SearchViewModel(app, FxClient(apiBase = server.url("/").toString().trimEnd('/')))
+    private fun model(server: MockWebServer): SearchViewModel {
+        val base = server.url("/").toString().trimEnd('/')
+        return SearchViewModel(app, FxClient(apiBase = base, vxBase = base))
+    }
     private fun await(model: SearchViewModel) {
         val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
         while (System.nanoTime() < deadline) {
@@ -73,6 +76,7 @@ class SearchViewModelTest {
         MockWebServer().use { server ->
             LibraryStorage.write(app, Library(saved = listOf(Post("99", "https://x.com/other/status/99", "Cached post", "Other", "other"))))
             server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(404))
             val model = model(server)
             try {
                 model.search("https://x.com/jack/status/20", posts = true)
@@ -83,7 +87,30 @@ class SearchViewModelTest {
                 assertTrue(state.accounts.isEmpty())
                 assertNotNull(state.error)
                 assertFalse(state.error!!.contains("cache local"))
-                assertEquals(1, server.requestCount)
+                assertTrue(state.error!!.contains("vxTwitter"))
+                assertEquals(2, server.requestCount)
+                assertEquals("/status/20", server.takeRequest().path)
+                assertEquals("/i/status/20", server.takeRequest().path)
+            } finally { model.viewModelScope.cancel() }
+        }
+    }
+    @Test fun linkedPostFallsBackToVxTwitterAfterFx404() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setBody("""{"tweetID":"20","user_screen_name":"jack","user_name":"Jack","text":"Recovered by vxTwitter","mediaURLs":["https://pbs.twimg.com/media/a.jpg"]}"""))
+            val model = model(server)
+            try {
+                model.search("https://x.com/jack/status/20", posts = true)
+                await(model)
+                val state = model.state.value
+                assertTrue(state.directPost)
+                assertEquals("vxTwitter", state.posts.single().source)
+                assertEquals("Recovered by vxTwitter", state.posts.single().text)
+                assertEquals(1, state.posts.single().media.size)
+                assertNull(state.error)
+                assertEquals("/status/20", server.takeRequest().path)
+                assertEquals("/i/status/20", server.takeRequest().path)
+                assertEquals(2, server.requestCount)
             } finally { model.viewModelScope.cancel() }
         }
     }
