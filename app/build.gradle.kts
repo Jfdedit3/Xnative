@@ -11,8 +11,8 @@ android {
         applicationId = "com.jfdedit3.xnative.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.4.0"
+        versionCode = 10
+        versionName = "1.4.1"
     }
     signingConfigs {
         getByName("debug") {

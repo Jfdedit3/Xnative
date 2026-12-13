@@ -1,8 +1,8 @@
 # Xnative
 
-Application Android native de lecture et de téléchargement des médias X/Twitter via **FxTwitter / FxEmbed**, en français, développée en Kotlin avec Jetpack Compose et Material 3.
+Application Android native de lecture et de téléchargement des médias X/Twitter via **FxTwitter / FxEmbed**, avec **vxTwitter** en secours pour les publications, en français, développée en Kotlin avec Jetpack Compose et Material 3.
 
-**Version 1.4.0 · Android 7.0 minimum (API 24) · cible Android 15 (API 35)**
+**Version 1.4.1 · Android 7.0 minimum (API 24) · cible Android 15 (API 35)**
 
 Nouvel identifiant : **`com.jfdedit3.xnative.android`**. Aucun compte X ni clé API n’est nécessaire. Ce dépôt concerne uniquement Android ; la version Windows du document de référence ne fait pas partie de cette livraison.
 
@@ -16,9 +16,15 @@ Nouvel identifiant : **`com.jfdedit3.xnative.android`**. Aucun compte X ni clé 
 | Recherche | Recherche de comptes et de publications sur FxTwitter, pagination des résultats, ouverture de liens ou d’un pseudo. |
 | Profil | Bannière, avatar, bio, localisation, site, date d’inscription, compteurs et badges, suivi local, Publications / Images / Vidéos, téléchargement en lot et lien RSS. |
 
-Touchez le nom, le pseudo ou l’avatar d’un auteur pour ouvrir son profil. Les comptes des Favoris sont également cliquables. Un pseudo ou un lien de profil peut être saisi sans suivre le compte. Les liens X, Twitter, FxTwitter et FixupX sont reconnus, y compris via **Partager → Xnative** ; les pages réservées telles que `home`, `explore` ou `notifications` ne sont pas interprétées comme des profils.
+Touchez le nom, le pseudo ou l’avatar d’un auteur pour ouvrir son profil. Les comptes des Favoris sont également cliquables. Un pseudo ou un lien de profil peut être saisi sans suivre le compte. Les liens X, Twitter, FxTwitter, FixupX, vxTwitter et FixVX sont reconnus, y compris via **Partager → Xnative** ; les pages réservées telles que `home`, `explore` ou `notifications` ne sont pas interprétées comme des profils.
 
 Les médias d’un compte sont paginés automatiquement à l’ouverture d’**Images** ou **Vidéos**, jusqu’à l’épuisement du curseur fourni par FxTwitter. Un bouton permet aussi de charger tous les médias depuis Publications et d’arrêter le chargement. Un curseur répété provoque une erreur explicite plutôt qu’une boucle infinie. Le lot concerne les médias déjà chargés : attendre la fin du chargement pour récupérer la totalité accessible via le service.
+
+## Secours vxTwitter
+
+Pour une publication ouverte par lien, Xnative essaie d'abord FxTwitter puis vxTwitter si le premier fournisseur échoue (réseau, limitation, publication introuvable ou réponse invalide). Les refus d'accès HTTP 401/403 ne déclenchent pas de secours. Le texte, les compteurs disponibles et les médias sont adaptés au format interne ; la carte indique la source vxTwitter. Les deux erreurs restent visibles si les deux services échouent.
+
+Les profils, la recherche, la pagination et les flux restent assurés par FxTwitter/RSS : vxTwitter ne documente pas ces fonctions. Aucun compte ou jeton X n'est transmis.
 
 ## Lecture et téléchargements
 

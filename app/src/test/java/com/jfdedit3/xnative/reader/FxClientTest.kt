@@ -13,6 +13,8 @@ class FxClientTest {
         assertEquals("20", Links.postId("Regarde https://x.com/jack/status/20?s=2"))
         assertEquals("20", Links.postId("https://fxtwitter.com/jack/status/20/photo/1"))
         assertEquals("20", Links.postId("https://twitter.com/i/web/status/20"))
+        assertEquals("20", Links.postId("https://vxtwitter.com/jack/status/20"))
+        assertEquals("20", Links.postId("https://fixvx.com/jack/status/20"))
         listOf("https://evil.org/jack/status/20", "https://x.com.evil.org/jack/status/20", "https://x.com/jack", "https://x.com/jack/status/nope").forEach {
             assertTrue(runCatching { Links.postId(it) }.isFailure)
         }
@@ -96,12 +98,53 @@ class FxClientTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"code":200,"tweet":$tweet}"""))
             val base = server.url("/").toString().trimEnd('/')
-            val client = FxClient(apiBase = base)
+            val client = FxClient(apiBase = base, vxBase = base)
             assertEquals("20", client.status("https://x.com/jack/status/20").id)
             assertEquals("/status/20", server.takeRequest().path)
             server.enqueue(MockResponse().setResponseCode(429))
+            server.enqueue(MockResponse().setResponseCode(503))
             val failure = runCatching { client.status("https://x.com/jack/status/20") }.exceptionOrNull()
             assertTrue(failure!!.message!!.contains("limite"))
+        }
+    }
+    private val vxTweet = """{"tweetID":"20","user_screen_name":"jack","user_name":"Jack","text":"hello vx","date_epoch":1142974214,"likes":8,"retweets":2,"replies":1,"media_extended":[{"type":"image","url":"https://pbs.twimg.com/media/a.jpg"},{"type":"video","url":"https://video.twimg.com/b.mp4","thumbnail_url":"https://pbs.twimg.com/b.jpg","duration_millis":2500}],"mediaURLs":["https://pbs.twimg.com/media/a.jpg","https://video.twimg.com/b.mp4","https://pbs.twimg.com/c.gif"]}"""
+    @Test fun vxFallbackPreservesMediaAndCounters() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setBody(vxTweet))
+            val base = server.url("/").toString().trimEnd('/')
+            val post = FxClient(apiBase = base, vxBase = base).status("https://fixvx.com/jack/status/20")
+            assertEquals("vxTwitter", post.source)
+            assertEquals("hello vx", post.text)
+            assertEquals("jack", post.handle)
+            assertEquals(1142974214L, post.timestamp)
+            assertEquals(8L, post.likes)
+            assertEquals(2L, post.reposts)
+            assertEquals(listOf(false, true, false), post.media.map { it.video })
+            assertEquals(2.5, post.media[1].duration!!, 0.001)
+            assertEquals("https://pbs.twimg.com/b.jpg", post.media[1].thumbnail)
+            assertEquals("/status/20", server.takeRequest().path)
+            assertEquals("/i/status/20", server.takeRequest().path)
+        }
+    }
+    @Test fun vxFallbackOnInvalidPrimaryAndRejectsMismatchedId() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"unexpected":true}"""))
+            server.enqueue(MockResponse().setBody(vxTweet.replace("\"20\"", "\"21\"")))
+            val base = server.url("/").toString().trimEnd('/')
+            val failure = runCatching { FxClient(apiBase = base, vxBase = base).status("https://x.com/jack/status/20") }.exceptionOrNull()
+            assertTrue(failure!!.message!!.contains("vxTwitter"))
+            assertEquals(2, server.requestCount)
+        }
+    }
+    @Test fun noVxFallbackOnAccessDeniedOrInvalidLink() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(403))
+            val base = server.url("/").toString().trimEnd('/')
+            val client = FxClient(apiBase = base, vxBase = base)
+            assertTrue(runCatching { client.status("https://x.com/jack/status/20") }.isFailure)
+            assertTrue(runCatching { client.status("https://example.org/jack/status/20") }.isFailure)
+            assertEquals(1, server.requestCount)
         }
     }
     @Test fun libraryMergesDeduplicatesAndRoundTripsOffline() {

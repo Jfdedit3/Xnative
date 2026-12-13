@@ -349,10 +349,10 @@ private fun Accounts(library: Library, busy: Boolean, model: FeedViewModel, onPr
         }
         item {
             Text("Un lecteur libre et personnel", color = Blue, fontWeight = FontWeight.SemiBold)
-            Text("Sans connexion X. Abonnements, favoris et cache sont enregistrés sur cet appareil. Les compteurs proviennent de FxTwitter et ne sont pas mis à jour en temps réel. Les vidéos et les interactions X s’ouvrent dans une application externe.",
+            Text("Sans connexion X. Abonnements, favoris et cache sont enregistrés sur cet appareil. Les compteurs proviennent de FxTwitter ou vxTwitter et ne sont pas mis à jour en temps réel. Les vidéos et les interactions X s’ouvrent dans une application externe.",
                 color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
             TextButton(onClick = { clear = true }, enabled = !busy && library.imported.isNotEmpty()) { Text("Effacer les publications importées") }
-            Text("Xnative 1.2.0 · Indépendant de X et de FxTwitter", color = Muted, fontSize = 10.sp)
+            Text("Xnative · Indépendant de X, FxTwitter et vxTwitter", color = Muted, fontSize = 10.sp)
         }
     }
     remove?.let { account ->
@@ -448,7 +448,7 @@ private fun ImportDialog(busy: Boolean, onDismiss: () -> Unit, onImport: (String
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Outlined.AddLink, null, tint = Blue) }, title = { Text("Une publication à lire ?") },
         text = { Column {
-            Text("Collez un lien de profil ou de publication X, Twitter ou FxTwitter. Vous pouvez aussi partager un lien vers Xnative depuis une autre application.", color = Muted, fontSize = 13.sp)
+            Text("Collez un lien de profil ou de publication X, Twitter, FxTwitter ou vxTwitter. Vous pouvez aussi partager un lien vers Xnative depuis une autre application.", color = Muted, fontSize = 13.sp)
             Spacer(Modifier.height(16.dp))
             OutlinedTextField(link, { link = it; error = null }, label = { Text("Lien de la publication") }, maxLines = 3, isError = error != null)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }

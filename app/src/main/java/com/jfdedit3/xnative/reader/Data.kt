@@ -43,7 +43,7 @@ data class Library(
 }
 
 object Links {
-    private val hosts = setOf("x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com", "fxtwitter.com", "fixupx.com")
+    private val hosts = setOf("x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com", "fxtwitter.com", "fixupx.com", "vxtwitter.com", "www.vxtwitter.com", "fixvx.com", "www.fixvx.com")
     fun handle(value: String): String {
         val input = value.trim().removePrefix("@")
         require(input.matches(Regex("[A-Za-z0-9_]{1,15}"))) { "Saisissez un pseudo X valide (sans espace)." }
@@ -53,7 +53,7 @@ object Links {
     fun profileHandle(input: String): String {
         if (!input.trim().startsWith("https://")) return handle(input)
         val uri = URI(input.trim())
-        require(uri.host?.lowercase() in hosts) { "Ce lien ne provient pas de X ou FxTwitter." }
+        require(uri.host?.lowercase() in hosts) { "Ce lien ne provient pas de X, FxTwitter ou vxTwitter." }
         val path = uri.path.trim('/').split('/')
         require(path.size == 1 && path[0].lowercase() !in reserved) { "Ce lien ne désigne pas un profil." }
         return handle(path[0])
@@ -102,6 +102,38 @@ object PostParser {
             else -> emptyList()
         }
         return rows.flatMap(::flatten).distinctBy { it.id }
+    }
+    fun vxStatus(body: String, expectedId: String): Post {
+        val root = json.parseToJsonElement(body).jsonObject
+        val id = root.str("tweetID")
+        val handle = root.str("user_screen_name")
+        require(id == expectedId && id.matches(Regex("[0-9]+"))) { "Réponse vxTwitter invalide ou publication inaccessible." }
+        Links.handle(handle)
+        fun mediaUrl(raw: String): Boolean = runCatching {
+            val uri = URI(raw)
+            uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() && uri.userInfo == null
+        }.getOrDefault(false)
+        fun isVideo(url: String, type: String): Boolean {
+            val path = url.substringBefore('?').lowercase()
+            return !path.endsWith(".gif") && (type in setOf("video", "gif", "animated_gif") || path.endsWith(".mp4") || path.endsWith(".webm"))
+        }
+        val extended = (root["media_extended"] as? JsonArray).orEmpty().mapNotNull { item ->
+            val media = item as? JsonObject ?: return@mapNotNull null
+            val url = media.str("url")
+            val type = media.str("type").lowercase()
+            if (!mediaUrl(url) || type !in setOf("", "image", "photo", "video", "gif", "animated_gif")) return@mapNotNull null
+            Media(url, media.str("thumbnail_url").takeIf(::mediaUrl).orEmpty(), isVideo(url, type),
+                (media["duration_millis"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it > 0 }?.div(1000.0))
+        }
+        val bare = (root["mediaURLs"] as? JsonArray).orEmpty().mapNotNull { item ->
+            val url = (item as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            if (!mediaUrl(url) || !url.substringBefore('?').matches(Regex("(?i).*\\.(jpe?g|png|webp|gif|mp4|webm)"))) return@mapNotNull null
+            Media(url, video = isVideo(url, ""))
+        }
+        return Post(id, "https://x.com/$handle/status/$id", root.str("text"), root.str("user_name").ifBlank { handle }, handle,
+            root.str("user_profile_image_url").ifBlank { root.str("user_profile_image") }.takeIf(::mediaUrl).orEmpty(),
+            root.number("date_epoch") ?: 0, root.number("likes"), root.number("retweets"), root.number("replies"),
+            (extended + bare).distinctBy { it.url }, source = "vxTwitter")
     }
     fun profile(body: String): Profile {
         val root = json.parseToJsonElement(body).jsonObject
@@ -194,17 +226,20 @@ class FxClient(
     private val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build(),
     private val apiBase: String = "https://api.fxtwitter.com",
-    private val rssBase: String = "https://fxtwitter.com"
+    private val rssBase: String = "https://fxtwitter.com",
+    private val vxBase: String = "https://api.vxtwitter.com"
 ) {
-    private fun fetch(url: String): String = client.newCall(Request.Builder().url(url)
+    private class AccessDenied(message: String) : IllegalStateException(message)
+    private fun fetch(url: String, provider: String): String = client.newCall(Request.Builder().url(url)
         .header("User-Agent", "Xnative/1.2 (Android RSS reader)").build()).execute().use { response ->
         when (response.code) {
             204 -> return "{\"code\":200,\"results\":[]}"
-            429 -> error("FxTwitter limite les requêtes. Réessayez dans quelques minutes.")
-            404 -> error("Compte ou publication introuvable sur FxTwitter.")
+            401, 403 -> throw AccessDenied("$provider : accès refusé (HTTP ${response.code}).")
+            429 -> error("$provider limite les requêtes. Réessayez dans quelques minutes.")
+            404 -> error("Compte ou publication introuvable sur $provider.")
         }
-        check(response.isSuccessful) { "FxTwitter indisponible (HTTP ${response.code})." }
-        val body = response.body ?: error("Réponse FxTwitter vide.")
+        check(response.isSuccessful) { "$provider indisponible (HTTP ${response.code})." }
+        val body = response.body ?: error("Réponse $provider vide.")
         check(body.contentLength() <= 5_000_000) { "Réponse trop volumineuse." }
         val bytes = body.byteStream().use { input ->
             val output = java.io.ByteArrayOutputStream()
@@ -221,13 +256,13 @@ class FxClient(
         bytes.toString(Charsets.UTF_8)
     }
     var retries: Boolean = false
-    private fun get(url: String): String {
+    private fun get(url: String, provider: String = "FxTwitter"): String {
         var last: Exception? = null
         repeat(if (retries) 3 else 1) { attempt ->
-            try { return fetch(url) } catch (error: Exception) {
+            try { return fetch(url, provider) } catch (error: Exception) {
                 last = error
                 // Invalid inputs and 404s will never improve by retrying.
-                if (error.message.orEmpty().contains("introuvable")) throw error
+                if (error is AccessDenied || error is InterruptedException || error is java.util.concurrent.CancellationException || error.message.orEmpty().contains("introuvable")) throw error
                 if (attempt < 2 && retries) Thread.sleep(250L * (attempt + 1))
             }
         }
@@ -260,8 +295,21 @@ class FxClient(
     }
     fun rssFeed(account: String): List<Post> = PostParser.rss(get("$rssBase/${Links.handle(account)}/feed.xml?count=100&safe=1"), account)
     fun profile(account: String): Profile = PostParser.profile(get("$apiBase/2/profile/${Links.handle(account)}"))
-    fun status(link: String): Post = PostParser.api(get("$apiBase/status/${Links.postId(link)}")).firstOrNull()
-        ?: error("Publication inaccessible.")
+    fun status(link: String): Post {
+        val id = Links.postId(link)
+        return try {
+            PostParser.api(get("$apiBase/status/$id")).firstOrNull { it.id == id }
+                ?: error("Publication inaccessible.")
+        } catch (primary: Exception) {
+            if (primary is AccessDenied || primary is InterruptedException || primary is java.util.concurrent.CancellationException) throw primary
+            try {
+                PostParser.vxStatus(get("$vxBase/i/status/$id", "vxTwitter"), id)
+            } catch (secondary: Exception) {
+                if (secondary is InterruptedException || secondary is java.util.concurrent.CancellationException) throw secondary
+                throw IllegalStateException("FxTwitter : ${primary.message ?: "échec"} ; vxTwitter : ${secondary.message ?: "échec"}.", primary).apply { addSuppressed(secondary) }
+            }
+        }
+    }
 }
 
 data class PostPage(val posts: List<Post>, val next: String? = null)
