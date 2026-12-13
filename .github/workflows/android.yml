@@ -2,6 +2,7 @@ name: Android
 on:
   push:
   pull_request:
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,3 +24,58 @@ jobs:
         with:
           name: Xnative-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+
+  release:
+    name: Release APK
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build release APK
+        run: ./gradlew lintRelease assembleRelease
+      - name: Prepare release artifact
+        id: package
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$apk"
+          if [[ -z "$KEYSTORE" && -z "$STORE_PASSWORD" && -z "$KEY_ALIAS" && -z "$KEY_PASSWORD" ]]; then
+            cp "$apk" dist/Xnative-release-unsigned.apk
+            echo "artifact=Xnative-release-unsigned" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release APK is unsigned; configure private Android signing secrets to install it."
+          else
+            [[ -n "$KEYSTORE" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]] || { echo "::error::Incomplete signing secrets"; exit 1; }
+            umask 077
+            keyfile=$(mktemp "$RUNNER_TEMP/xnative.XXXXXX")
+            trap 'rm -f "$keyfile"' EXIT
+            printf '%s' "$KEYSTORE" | base64 --decode > "$keyfile"
+            tools="$ANDROID_HOME/build-tools/35.0.0"
+            "$tools/zipalign" -f -p 4 "$apk" "$RUNNER_TEMP/xnative-aligned.apk"
+            "$tools/apksigner" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out dist/Xnative-release.apk "$RUNNER_TEMP/xnative-aligned.apk"
+            "$tools/apksigner" verify --verbose dist/Xnative-release.apk
+            echo "artifact=Xnative-release" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: dist/*.apk
+          if-no-files-found: error
